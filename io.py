@@ -10,7 +10,7 @@ from .utils import (
     open_with_fallback, header_map, normalize_header,
     detect_csv_dialect, transform_point, export_layer_to_csv, EditContext
 )
-from .fields import FN
+from .fields import FN, FEATURE_IMAGE_FIELDS, apply_schema
 
 # ========== Clicks のエクスポート（UI依存なし） ==========
 def export_clicks_csv(layer, out_csv: str, only_selected: bool) -> str:
@@ -42,30 +42,19 @@ def import_clicks_csv(
         dialect = detect_csv_dialect(f)
         rdr = csv.DictReader(f, dialect=dialect)
         headers = header_map(rdr.fieldnames or [])
-        # QGIS' CSV export writes geometry as X/Y in EPSG:4326 as well as
-        # the plugin's lat/lon attributes. Those attributes contain layer
-        # coordinates (which may be projected), so prefer the geometry pair
-        # whenever it is available. Older/external CSVs can still use lat/lon.
-        if {"x", "y"}.issubset(headers):
-            coord_x_key, coord_y_key = "x", "y"
-        elif {"lat", "lon"}.issubset(headers):
-            coord_x_key, coord_y_key = "lon", "lat"
-        else:
-            missing = sorted({"lat/lon or X/Y"})
+        missing = sorted({"lat", "lon"} - headers.keys())
+        if missing:
             detected = ", ".join([normalize_header(h) for h in (rdr.fieldnames or [])])
             raise Exception(
                 "Missing coordinate columns in CSV.\n"
-                f"Required: {', '.join(missing)}\n"
+                f"Missing: {', '.join(missing)}\n"
                 f"Detected headers: {detected}\n"
                 f"Detected delimiter: {repr(dialect.delimiter)} / Encoding: {enc}"
             )
 
-        if clear:
-            with EditContext(layer):
-                ids = [f.id() for f in layer.getFeatures()]
-                if ids:
-                    layer.deleteFeatures(ids)
-
+        video_fields = [name for name in FEATURE_IMAGE_FIELDS if name.lower() in headers]
+        if video_fields:
+            apply_schema(layer, video_fields)
         field_names = layer.fields().names()
 
         def _pf(val: str):
@@ -84,16 +73,18 @@ def import_clicks_csv(
             return ""
 
         with EditContext(layer):
+            if clear:
+                ids = [f.id() for f in layer.getFeatures()]
+                if ids and not layer.deleteFeatures(ids):
+                    raise RuntimeError("Could not replace the existing points.")
+
             for i, row in enumerate(rdr, start=2):
                 if on_progress and (i % 2000 == 0):
                     on_progress(i)
 
                 try:
-                    source_x = _pf(row[headers[coord_x_key]])
-                    source_y = _pf(row[headers[coord_y_key]])
-                    # The selected coordinate pair is always geographic:
-                    # X/Y for exported geometry, or lon/lat for CSV input.
-                    lon, lat = source_x, source_y
+                    lon = _pf(row[headers["lon"]])
+                    lat = _pf(row[headers["lat"]])
                     if lat is None or lon is None:
                         skipped += 1
                         continue
@@ -127,6 +118,9 @@ def import_clicks_csv(
                     if FN.FIREHYDRANT in field_names: attrs[FN.FIREHYDRANT] = fh
                     if FN.UNKNOWN in field_names: attrs[FN.UNKNOWN] = unk
                     if "subcat" in field_names: attrs["subcat"] = sc
+
+                    for name in video_fields:
+                        attrs[name] = _gs(row, name.lower()) or None
 
                     feat.setAttributes([attrs.get(n, None) for n in field_names])
                     if not layer.addFeature(feat):

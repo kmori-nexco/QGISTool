@@ -16,6 +16,8 @@ class FN:
     FIREHYDRANT = "fire hydrant"
     UNKNOWN = "unknown"
 
+FEATURE_IMAGE_FIELDS = ("Video_FileName", "Video_FrameIndex")
+
 DEFAULT_USER_ATTR_SPECS: List[Tuple[str, Optional[List[str]]]] = [
     ("traffic sign", ["stop", "yield", "speed limit", "do not enter"]),
     ("pole", ["utility", "light"]),
@@ -105,7 +107,6 @@ def apply_schema(layer: QgsVectorLayer, extra_fields: Optional[List[str]] = None
         FN.CATEGORY: (QVariant.String, 64),
         FN.LAT: (QVariant.Double, None),
         FN.LON: (QVariant.Double, None),
-        FN.JPG: (QVariant.String, 255),
         "subcat": (QVariant.String, 64),
     }
 

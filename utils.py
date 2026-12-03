@@ -4,8 +4,8 @@ from typing import Dict, List
 
 from qgis.PyQt.QtCore import QSettings
 from qgis.core import (
-    QgsVectorFileWriter, QgsCoordinateReferenceSystem,
-    QgsProject, QgsCoordinateTransform,)
+    QgsVectorFileWriter, QgsCoordinateReferenceSystem, QgsFeatureRequest,
+    QgsProject, QgsCoordinateTransform, QgsPointXY,)
 
 SKEY_ROOT = "QGISTool/"
 SKEY_GEOM = SKEY_ROOT + "dock_geom"
@@ -64,29 +64,45 @@ def export_layer_to_csv(layer, out_csv_path: str, only_selected: bool = False):
     if not layer or not layer.isValid():
         raise Exception("Layer is invalid")
 
+    dest_crs = QgsCoordinateReferenceSystem("EPSG:4326")
+    ctx = QgsProject.instance().transformContext()
+    request = QgsFeatureRequest().setDestinationCrs(dest_crs, ctx)
+    if only_selected:
+        request.setFilterFids(layer.selectedFeatureIds())
+
+    # Calculate geographic coordinates from geometry on an export-only copy.
+    export_layer = layer.materialize(request)
+    lat_index = export_layer.fields().indexFromName("lat")
+    lon_index = export_layer.fields().indexFromName("lon")
+    if not export_layer.isValid() or min(lat_index, lon_index) < 0:
+        raise RuntimeError("Could not prepare lat/lon fields for CSV export.")
+
+    coordinates = {}
+    for feature in export_layer.getFeatures():
+        geometry = feature.geometry()
+        lat, lon = None, None
+        if not geometry.isEmpty():
+            point = geometry.asPoint()
+            lat, lon = point.y(), point.x()
+        coordinates[feature.id()] = {lat_index: lat, lon_index: lon}
+    if coordinates and not export_layer.dataProvider().changeAttributeValues(coordinates):
+        raise RuntimeError("Could not write lat/lon values for CSV export.")
+
     options = QgsVectorFileWriter.SaveVectorOptions()
     options.driverName = "CSV"
     options.fileEncoding = "UTF-8"
-    options.layerOptions = [
-        "GEOMETRY=AS_XY",   # X,Y列として出力
-        "SEPARATOR=COMMA",
-        "CREATE_CSVT=YES"
+    options.layerOptions = ["SEPARATOR=COMMA", "CREATE_CSVT=NO"]
+    # Omit the legacy image field even when exporting an existing layer.
+    options.attributes = [
+        index for index, field in enumerate(export_layer.fields())
+        if field.name().casefold() != "jpg"
     ]
-    options.onlySelectedFeatures = bool(only_selected)
 
-    dest_crs = QgsCoordinateReferenceSystem("EPSG:4326")
-    ctx = QgsProject.instance().transformContext()
-    options.ct = QgsCoordinateTransform(layer.crs(), dest_crs, ctx)
-    try:
-        options.destinationCrs = dest_crs
-    except Exception:
-        pass
-
-    res, err = QgsVectorFileWriter.writeAsVectorFormatV2(
-        layer, out_csv_path, ctx, options
+    result = QgsVectorFileWriter.writeAsVectorFormatV2(
+        export_layer, out_csv_path, ctx, options
     )
-    if res != QgsVectorFileWriter.NoError:
-        raise Exception(f"Failed to export CSV")
+    if result[0] != QgsVectorFileWriter.NoError:
+        raise RuntimeError(f"Failed to export CSV: {result[1]}")
 
 def detect_csv_dialect(file_obj, sample_size=8192):
     """CSVの区切り文字を自動推定してcsv.Dialectを返す"""
@@ -107,7 +123,6 @@ def detect_csv_dialect(file_obj, sample_size=8192):
 
 def transform_point(lat, lon, src_epsg="EPSG:4326", dst_crs=None):
     """QgsPointXYをdst_crsに変換（必要な場合のみ）"""
-    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsProject, QgsPointXY
     pt = QgsPointXY(lon, lat)
     if not dst_crs or not dst_crs.isValid():
         return pt

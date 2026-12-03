@@ -1,10 +1,11 @@
 #maptool.py
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Tuple, Type
 
 from qgis.gui import QgsMapTool, QgsMapCanvas
-from qgis.PyQt.QtCore import Qt, QUrl
+from qgis.PyQt.QtCore import Qt, QTimer, QUrl
 from qgis.PyQt.QtWidgets import QMessageBox
 try:
     from qgis.PyQt.QtGui import QCursor, QPixmap, QDesktopServices
@@ -18,8 +19,12 @@ from qgis.core import (
     QgsCoordinateReferenceSystem, QgsRectangle,
 )
 
+from qgis.utils import iface
+
 from .utils import EditContext
-from .fields import FN, apply_schema, normalize_category, clear_unrelated_category_attrs
+from .fields import (
+    FN, FEATURE_IMAGE_FIELDS, apply_schema, normalize_category, clear_unrelated_category_attrs,
+)
 from . import layers as lyrmod
 from .utils import make_streetview_url
 
@@ -55,6 +60,35 @@ _ASPECT_KEEP = _qt_enum(Qt, "AspectRatioMode.KeepAspectRatio", "KeepAspectRatio"
 _TRANSFORM_SMOOTH = _qt_enum(Qt, "TransformationMode.SmoothTransformation", "SmoothTransformation")
 
 
+def _set_icon_cursor(tool, icon_name: str, hot_spot: Tuple[int, int]):
+    cursor = QCursor(_CURSOR_CROSS) if QCursor else _CURSOR_CROSS
+    if QCursor and QPixmap:
+        pixmap = QPixmap(str(Path(__file__).parent / "icons" / icon_name))
+        if not pixmap.isNull():
+            pixmap = pixmap.scaled(24, 24, _ASPECT_KEEP, _TRANSFORM_SMOOTH)
+            cursor = QCursor(pixmap, *hot_spot)
+
+    tool.mode_cursor = cursor
+    tool.setCursor(cursor)
+
+
+@contextmanager
+def _restore_cursor_after_dialog(tool):
+    def restore():
+        try:
+            if tool.canvas.mapTool() is tool:
+                tool.canvas.setCursor(tool.mode_cursor)
+        except RuntimeError:
+            # The canvas or map tool may have been deleted while the dialog was open.
+            pass
+
+    try:
+        yield
+    finally:
+        # Let Qt finish restoring focus after closing the modal dialog.
+        QTimer.singleShot(0, restore)
+
+
 class AddPointTool(QgsMapTool):
     def __init__(self, owner, canvas, target_layer):
         super().__init__(canvas)
@@ -64,10 +98,7 @@ class AddPointTool(QgsMapTool):
         self._pan_origin = None
         self._is_panning = False
 
-        if QCursor:
-            self.setCursor(QCursor(_CURSOR_CROSS))
-        else:
-            self.setCursor(_CURSOR_CROSS)
+        _set_icon_cursor(self, "add_cursor.png", (12, 12))
 
     def canvasPressEvent(self, event):
         if event.button() != _MOUSE_LEFT:
@@ -146,13 +177,16 @@ class AddPointTool(QgsMapTool):
 
         same_coord_exists = self._has_same_coord_feature(pt_layer)
 
-        extra_attrs_list = self.owner._prompt_attributes()
+        with _restore_cursor_after_dialog(self):
+            extra_attrs_list = self.owner._prompt_attributes()
         if not extra_attrs_list:
             return
         if isinstance(extra_attrs_list, dict):
             extra_attrs_list = [extra_attrs_list]
 
         will_be_combined = (len(extra_attrs_list) >= 2) or same_coord_exists
+
+        image_attributes = self._feature_image_attributes()
 
         try:
             if not self.target.isEditable():
@@ -195,6 +229,9 @@ class AddPointTool(QgsMapTool):
                     getattr(self.owner, "other_candidates", []),
                 )
 
+                for name, value in image_attributes.items():
+                    f.setAttribute(name, value)
+
                 if not self.target.addFeatures([f]):
                     raise Exception("addFeatures failed.")
 
@@ -208,6 +245,28 @@ class AddPointTool(QgsMapTool):
             except Exception:
                 pass
             QMessageBox.critical(self.canvas, "PhotoClicks", f"Error while adding point(s): {e}")
+
+
+    def _feature_image_attributes(self):
+        try:
+            import kpframe
+            values = kpframe.get_feature_image_attributes()
+            attributes = {
+                name: str(values[name]) if values.get(name) is not None else None
+                for name in FEATURE_IMAGE_FIELDS
+            }
+            apply_schema(self.target, list(FEATURE_IMAGE_FIELDS))
+            if all(value is None for value in attributes.values()):
+                iface.messageBar().pushWarning(
+                    "KP Frame", "Video attributes are empty because no image is shown in the 360 viewer."
+                )
+            return attributes
+        except Exception as error:
+            if not (isinstance(error, ModuleNotFoundError) and error.name == "kpframe"):
+                iface.messageBar().pushCritical(
+                    "KP Frame", f"Could not record video attributes: {error}"
+                )
+            return {}
 
 
 class StreetViewTool(QgsMapTool):
@@ -257,22 +316,7 @@ class EditPointTool(QgsMapTool):
         self._pan_origin = None
         self._is_panning = False
 
-        cursor_path = Path(__file__).parent / "icons" / "editmode_cursor.png"
-        try:
-            if QPixmap and cursor_path.exists():
-                pm = QPixmap(str(cursor_path))
-                if not pm.isNull():
-                    pm = pm.scaled(24, 24, _ASPECT_KEEP, _TRANSFORM_SMOOTH)
-                    if QCursor:
-                        self.setCursor(QCursor(pm, 0, 0))
-                        return
-        except Exception:
-            pass
-
-        if QCursor:
-            self.setCursor(QCursor(_CURSOR_CROSS))
-        else:
-            self.setCursor(_CURSOR_CROSS)
+        _set_icon_cursor(self, "edit_cursor.png", (0, 23))
 
     def _same_coord_fids(self, fid: int, pt_layer) -> list:
         tol = getattr(self.owner, "COORD_TOL", 1e-7)
@@ -518,10 +562,11 @@ class EditPointTool(QgsMapTool):
         if (not self._dragging) and (event.button() == _MOUSE_RIGHT):
             feat, _ = self._nearest_feature(event.mapPoint())
             if feat:
-                try:
-                    self._delete_feature_with_confirm(feat)
-                except Exception as e:
-                    QMessageBox.critical(self.canvas, "PhotoClicks", f"Delete failed: {e}")
+                with _restore_cursor_after_dialog(self):
+                    try:
+                        self._delete_feature_with_confirm(feat)
+                    except Exception as e:
+                        QMessageBox.critical(self.canvas, "PhotoClicks", f"Delete failed: {e}")
 
             self._drag_fid = None
             self._drag_fids = None
@@ -537,7 +582,8 @@ class EditPointTool(QgsMapTool):
 
         if (not self._dragging) and (event.button() == _MOUSE_LEFT):
             try:
-                self._set_attrs_only(self._drag_fid)
+                with _restore_cursor_after_dialog(self):
+                    self._set_attrs_only(self._drag_fid)
             except Exception as e:
                 QMessageBox.critical(self.canvas, "PhotoClicks", f"Update category failed: {e}")
             finally:

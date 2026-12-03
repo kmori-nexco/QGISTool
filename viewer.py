@@ -320,14 +320,15 @@ class QGISToolController:
 
         sel_only = False
         if lyr.selectedFeatureCount() > 0:
+            buttons = getattr(QMessageBox, "StandardButton", QMessageBox)
             reply = QMessageBox.question(
                 iface.mainWindow(),
                 "Export CSV (Clicks)",
                 "Export only selected features?\n Choose 'No' to export all.",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
+                buttons.Yes | buttons.No,
+                buttons.No
             )
-            sel_only = (reply == QMessageBox.Yes)
+            sel_only = (reply == buttons.Yes)
 
         try:
             out_csv = io_mod.export_clicks_csv(lyr, out_csv, sel_only)
@@ -372,10 +373,8 @@ class QGISToolController:
                 lyr, csv_file, dst_crs=lyr.crs(), clear=True, on_progress=_tick
             )
             lyr.triggerRepaint()
-            ext = lyr.extent()
-            if ext and not ext.isEmpty():
-                iface.mapCanvas().setExtent(ext)
-                iface.mapCanvas().refresh()
+            if added:
+                iface.mapCanvas().zoomToFeatureIds(lyr, lyr.allFeatureIds())
 
             msg = f"Import Completed: added {added} / skipped {skipped}."
             QMessageBox.information(iface.mainWindow(), "Import Clicks CSV", msg)
@@ -387,3 +386,4 @@ class QGISToolController:
             except Exception:
                 pass
         lyrmod.update_same_point_counts(lyr)
+
