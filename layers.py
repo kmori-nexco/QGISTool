@@ -30,7 +30,7 @@ def ensure_click_layer(
 
     uri = (
         "Point?crs=epsg:4326"
-        f"&field={FN.LAT}:double&field={FN.LON}:double"
+        f"&field={FN.LAT}:double(20,6)&field={FN.LON}:double(20,6)"
         f"&field={FN.CATEGORY}:string&field=subcat:string"
     )
     lyr = QgsVectorLayer(uri, name, "memory")

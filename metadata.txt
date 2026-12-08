@@ -8,6 +8,7 @@ email=None
 about=Provides point creation and editing tools for Roadside Asset Inventory, with category master data, Street View, and CSV import/export.
 
 change log=
+  3.0.1 - Set lat/lon precision to 6 decimals.
   3.0.0 - Added KP Frame video attributes and standalone CSV save and resume.
   2.1.2 - Fixed Resume skipping every row due to undefined attribute field constants.
   2.1.1 - Fixed Resume imports skipping all records when CSV coordinates are exported as X/Y.
