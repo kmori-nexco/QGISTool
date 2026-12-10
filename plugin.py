@@ -1,6 +1,8 @@
 # plugin.py
 import os
 
+from qgis.PyQt.QtCore import QTimer
+
 try:
     # PyQt6 / Qt6 系 (QGIS 3.30+)
     from qgis.PyQt.QtGui import QAction, QIcon
@@ -9,13 +11,15 @@ except ImportError:
     from qgis.PyQt.QtWidgets import QAction
     from qgis.PyQt.QtGui import QIcon
 from .utils import settings, SKEY_GEOM
-from .viewer import QGISToolController
 
 class QGISToolPlugin:
     def __init__(self, iface_):
         self.iface = iface_
         self.action = None
         self.viewer = None
+        self._startup_timer = QTimer(self.iface.mainWindow())
+        self._startup_timer.setSingleShot(True)
+        self._startup_timer.timeout.connect(self._open_on_startup)
 
     def initGui(self):
         plugin_dir = os.path.dirname(__file__)
@@ -29,10 +33,15 @@ class QGISToolPlugin:
         self.iface.addPluginToMenu('&QGISTool', self.action)
         self.iface.addToolBarIcon(self.action)
 
-        # （開発中の自動起動は残す／外すはお好み）
-        self.run()
+        self._startup_timer.start(0)
+
+    def _open_on_startup(self):
+        if self.action is not None and self.viewer is None:
+            self.run()
 
     def unload(self):
+        self._startup_timer.stop()
+        self._startup_timer.deleteLater()
         # メニュー＆ツールバーから削除
         if self.action:
             self.iface.removePluginMenu('&QGISTool', self.action)
@@ -71,6 +80,8 @@ class QGISToolPlugin:
             return
 
         # 初回起動 → 生成
+        from .viewer import QGISToolController
+
         self.viewer = QGISToolController()
         if getattr(self.viewer, "dock", None):
             try:
