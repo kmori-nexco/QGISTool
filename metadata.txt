@@ -8,7 +8,7 @@ email=None
 about=Provides point creation and editing tools for Roadside Asset Inventory, with category master data, Street View, and CSV import/export.
 
 change log=
-  3.0.2 - Retained category master data across restarts, even if the source CSV is removed.
+  3.0.2 - Retained category master data across restarts, fixed the start button.
   3.0.1 - Set lat/lon precision to 6 decimals.
   3.0.0 - Added KP Frame video attributes and standalone CSV save and resume.
   2.1.2 - Fixed Resume skipping every row due to undefined attribute field constants.
