@@ -61,10 +61,13 @@ class QGISToolPlugin:
         self.viewer = None
 
     def run(self):
-        # 既にあれば再表示
         if self.viewer and getattr(self.viewer, "dock", None):
-            self.viewer.dock.show()
-            self.viewer.dock.raise_()
+            dock = self.viewer.dock
+            if dock.isVisible():
+                dock.hide()
+            else:
+                dock.show()
+                dock.raise_()
             return
 
         # 初回起動 → 生成

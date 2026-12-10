@@ -157,13 +157,13 @@ class AddPointTool(QgsMapTool):
 
     def canvasDoubleClickEvent(self, event):
         if not self.target or not self.target.isValid():
-            QMessageBox.warning(self.canvas, "PhotoClicks", "Target layer is invalid")
+            QMessageBox.warning(self.canvas, "Assets", "Target layer is invalid")
             return
 
         try:
             apply_schema(self.target, getattr(self.owner, "other_candidates", []))
         except Exception as e:
-            QMessageBox.warning(self.canvas, "PhotoClicks", f"Failed to apply schema: {e}")
+            QMessageBox.warning(self.canvas, "Assets", f"Failed to apply schema: {e}")
             return
 
         try:
@@ -172,7 +172,7 @@ class AddPointTool(QgsMapTool):
             xform = QgsCoordinateTransform(map_crs, layer_crs, QgsProject.instance())
             pt_layer = xform.transform(event.mapPoint())
         except Exception as e:
-            QMessageBox.warning(self.canvas, "PhotoClicks", f"Coordinate transformation failed: {e}")
+            QMessageBox.warning(self.canvas, "Assets", f"Coordinate transformation failed: {e}")
             return
 
         same_coord_exists = self._has_same_coord_feature(pt_layer)
@@ -244,7 +244,7 @@ class AddPointTool(QgsMapTool):
                 self.target.rollBack()
             except Exception:
                 pass
-            QMessageBox.critical(self.canvas, "PhotoClicks", f"Error while adding point(s): {e}")
+            QMessageBox.critical(self.canvas, "Assets", f"Error while adding point(s): {e}")
 
 
     def _feature_image_attributes(self):
@@ -484,7 +484,7 @@ class EditPointTool(QgsMapTool):
 
         reply = QMessageBox.question(
             self.canvas,
-            "PhotoClicks",
+            "Assets",
             f"Delete this point?\n(fid: {feat.id()})",
             _YES | _NO,
             _NO
@@ -513,7 +513,7 @@ class EditPointTool(QgsMapTool):
 
                 QMessageBox.information(
                     self.canvas,
-                    "PhotoClicks",
+                    "Assets",
                     "Edit mode updates ONE point at a time.\nPlease select exactly one attribute set."
                 )
                 continue
@@ -566,7 +566,7 @@ class EditPointTool(QgsMapTool):
                     try:
                         self._delete_feature_with_confirm(feat)
                     except Exception as e:
-                        QMessageBox.critical(self.canvas, "PhotoClicks", f"Delete failed: {e}")
+                        QMessageBox.critical(self.canvas, "Assets", f"Delete failed: {e}")
 
             self._drag_fid = None
             self._drag_fids = None
@@ -585,7 +585,7 @@ class EditPointTool(QgsMapTool):
                 with _restore_cursor_after_dialog(self):
                     self._set_attrs_only(self._drag_fid)
             except Exception as e:
-                QMessageBox.critical(self.canvas, "PhotoClicks", f"Update category failed: {e}")
+                QMessageBox.critical(self.canvas, "Assets", f"Update category failed: {e}")
             finally:
                 self._drag_fid = None
                 self._drag_fids = None

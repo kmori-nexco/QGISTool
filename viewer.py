@@ -1,4 +1,6 @@
 #viewer.py
+import csv
+import json
 import re
 from pathlib import Path
 from typing import Optional, Dict, List
@@ -42,9 +44,10 @@ def _qt_enum(container, scoped_name: str, legacy_name: str = None, default=None)
 
 
 class QGISToolController:
-    CLICK_LAYER_NAME = "PhotoClicks"
+    CLICK_LAYER_NAME = "Assets"
     SKEY_LAST_EXPORT_CLICKS = "QGISTool/last_export_clicks_csv"
     SKEY_CAT_MASTER = f"{SKEY_ROOT}category_master_csv"
+    SKEY_CAT_MASTER_DATA = f"{SKEY_ROOT}category_master_data"
 
     def __init__(self):
         self.click_layer = None
@@ -53,7 +56,7 @@ class QGISToolController:
         self._click_tool = None
         self._edit_tool = None
         self._streetview_tool = None
-        self.attr_specs, self.main_to_field, self.group_keep, self.other_candidates, self.category_symbols = build_category_runtime()
+        self._apply_category_runtime(self._restore_category_runtime())
 
         # --- PyQt5 / PyQt6 互換ヘルパ ---------------------------------
         self._APP_MODAL = _qt_enum(
@@ -99,6 +102,41 @@ class QGISToolController:
         self.dock.importClicksRequested.connect(self._import_clicks_csv)
         self.dock.exportClicksRequested.connect(self._export_clicks_csv)
 
+    def _restore_category_runtime(self):
+        saved = settings.value(self.SKEY_CAT_MASTER_DATA, "", type=str) or ""
+        try:
+            if saved:
+                master = json.loads(saved)
+                return build_category_runtime(master=master)
+
+            last_cat = settings.value(self.SKEY_CAT_MASTER, "", type=str) or ""
+            runtime = build_category_runtime(last_cat)
+            if last_cat:
+                self._save_category_runtime(runtime)
+            return runtime
+        except (OSError, ValueError, TypeError, AttributeError, csv.Error) as e:
+            iface.messageBar().pushWarning(
+                "Category Master",
+                f"Could not restore the category master. Using defaults.\n{e}",
+            )
+            return build_category_runtime()
+
+    def _save_category_runtime(self, runtime):
+        attr_specs, main_to_field, _, _, category_symbols = runtime
+        settings.setValue(
+            self.SKEY_CAT_MASTER_DATA,
+            json.dumps((attr_specs, main_to_field, category_symbols), ensure_ascii=False),
+        )
+
+    def _apply_category_runtime(self, runtime):
+        (
+            self.attr_specs,
+            self.main_to_field,
+            self.group_keep,
+            self.other_candidates,
+            self.category_symbols,
+        ) = runtime
+
     def select_category_master(self):
         last_cat = settings.value(self.SKEY_CAT_MASTER, '', type=str) or ''
 
@@ -112,14 +150,9 @@ class QGISToolController:
             return
 
         try:
-            (
-                self.attr_specs,
-                self.main_to_field,
-                self.group_keep,
-                self.other_candidates,
-                self.category_symbols,
-            ) = build_category_runtime(cat_csv)
-
+            runtime = build_category_runtime(cat_csv)
+            self._save_category_runtime(runtime)
+            self._apply_category_runtime(runtime)
             settings.setValue(self.SKEY_CAT_MASTER, cat_csv)
 
             if self.click_layer and self.click_layer.isValid():
@@ -256,7 +289,7 @@ class QGISToolController:
         return results or None
 
     def _toggle_add_mode(self):
-        lyr = self._ensure_click_layer_or_msg("PhotoClicks")
+        lyr = self._ensure_click_layer_or_msg("Assets")
         if not lyr:
             return
 
@@ -272,7 +305,7 @@ class QGISToolController:
         )
 
     def _toggle_edit_mode(self):
-        lyr = self._ensure_click_layer_or_msg("PhotoClicks")
+        lyr = self._ensure_click_layer_or_msg("Assets")
         if not lyr:
             return
 
@@ -343,7 +376,7 @@ class QGISToolController:
             )
 
     def _import_clicks_csv(self):
-        lyr = self._ensure_click_layer_or_msg("PhotoClicks")
+        lyr = self._ensure_click_layer_or_msg("Assets")
         if not lyr:
             return
 

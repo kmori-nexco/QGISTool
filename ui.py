@@ -98,7 +98,7 @@ class QGISToolDock(QDockWidget):
         self.streetview_btn.setToolTip("When ON, click the map to open Street View at that location")
         self.add_btn = QPushButton("● Add Mode")
         self.add_btn.setCheckable(True)
-        self.add_btn.setToolTip("When ON, drag to pan the map; double-click to add a point to PhotoClicks")
+        self.add_btn.setToolTip("When ON, drag to pan the map; double-click to add a point to Assets")
 
         self.edit_btn = QPushButton("✎ Edit Mode")
         self.edit_btn.setCheckable(True)

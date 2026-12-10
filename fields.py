@@ -44,7 +44,7 @@ def load_category_master(csv_path: str):
         required = {"category", "subcategory", "field_name"}
         missing = required - set(rdr.fieldnames or [])
         if missing:
-            raise Exception(f"Category master missing headers: {', '.join(sorted(missing))}")
+            raise ValueError(f"Category master missing headers: {', '.join(sorted(missing))}")
 
         for row in rdr:
             enabled = str(row.get("enabled", "1")).strip().lower()
@@ -76,8 +76,10 @@ def load_category_master(csv_path: str):
     return list(specs.items()), main_to_field, category_symbols
 
 
-def build_category_runtime(csv_path: Optional[str] = None):
-    if csv_path:
+def build_category_runtime(csv_path: Optional[str] = None, *, master=None):
+    if master is not None:
+        attr_specs, main_to_field, category_symbols = master
+    elif csv_path:
         attr_specs, main_to_field, category_symbols = load_category_master(csv_path)
     else:
         attr_specs = DEFAULT_USER_ATTR_SPECS

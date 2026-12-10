@@ -17,6 +17,10 @@ def ensure_click_layer(
     category_symbols: Optional[dict] = None,
 ) -> QgsVectorLayer:
     exist = _get_existing_layer(name)
+    if exist is None and name == "Assets":
+        exist = _get_existing_layer("PhotoClicks")
+        if exist is not None:
+            exist.setName(name)
     if exist:
         apply_schema(exist, extra_fields)
         apply_category_symbology(
