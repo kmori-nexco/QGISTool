@@ -1,5 +1,6 @@
 [general]
 name=QGISTool
+description=Create and edit roadside asset inventory points.
 qgisMinimumVersion=3.16
 qgisMaximumVersion=4.99
 version=3.0.2
